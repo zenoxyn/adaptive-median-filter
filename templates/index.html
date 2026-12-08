@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Demo PCD — SMF vs Adaptive Median Filter</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <span class="badge">Pengolahan Citra Digital • Final Project</span>
+        <h1>Perbandingan SMF vs Adaptive Median Filter (AMF)</h1>
+        <p class="subtitle">Demo interaktif penghilangan noise Salt &amp; Pepper dan analisis metrik MSE, PSNR, serta waktu komputasi.</p>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="demo">Demo Interaktif</button>
+        <button class="tab-btn" data-tab="results">Hasil Eksperimen</button>
+        <button class="tab-btn" data-tab="theory">Cara Kerja</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1: DEMO INTERAKTIF ==================== -->
+    <section id="tab-demo" class="tab-panel active">
+      <div class="demo-layout">
+        <!-- Panel Kontrol -->
+        <aside class="card controls-card">
+          <h2>Konfigurasi Demo</h2>
+
+          <div class="control-group">
+            <label>Pilih Citra Dataset</label>
+            <div id="dataset-grid" class="dataset-grid">
+              <div class="muted">Memuat dataset...</div>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label for="upload-input">Atau Upload Citra Sendiri</label>
+            <input type="file" id="upload-input" accept="image/*">
+            <div id="upload-info" class="hint">Format PNG/JPG/BMP. Gambar &gt; 512px otomatis disesuaikan ukurannya agar AMF tetap responsif.</div>
+            <button id="clear-upload-btn" class="btn-link hidden" type="button">Kembali gunakan dataset</button>
+          </div>
+
+          <div class="control-group">
+            <div class="label-row">
+              <label for="noise-slider">Level Noise Salt &amp; Pepper</label>
+              <strong id="noise-value">20%</strong>
+            </div>
+            <input type="range" id="noise-slider" min="5" max="80" step="5" value="20">
+            <div class="range-ticks">
+              <span>5%</span><span>20%</span><span>40%</span><span>60%</span><span>80%</span>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <div class="control-group">
+              <label for="smf-kernel">Kernel SMF</label>
+              <select id="smf-kernel">
+                <option value="3" selected>3 × 3 (default)</option>
+                <option value="5">5 × 5</option>
+                <option value="7">7 × 7</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="amf-smax">S<sub>max</sub> AMF</label>
+              <select id="amf-smax">
+                <option value="5">5 × 5</option>
+                <option value="7" selected>7 × 7 (default)</option>
+                <option value="9">9 × 9</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="control-group">
+            <label for="seed-input">Random Seed (Reproducible)</label>
+            <input type="number" id="seed-input" value="42" min="0" max="99999">
+          </div>
+
+          <button id="run-btn" class="btn-primary" type="button">
+            <span class="btn-text">Jalankan Filter</span>
+            <span class="spinner hidden" id="run-spinner"></span>
+          </button>
+          <p id="status-msg" class="status-msg"></p>
+        </aside>
+
+        <!-- Panel Hasil Visual & Metrik -->
+        <div class="results-area">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="result-title">Visualisasi Hasil Denoising</h2>
+                <p id="result-meta" class="muted">Pilih citra dan klik "Jalankan Filter" untuk melihat hasil.</p>
+              </div>
+            </div>
+
+            <!-- Grid 4 Panel -->
+            <div id="view-grid" class="image-grid">
+              <figure class="img-card" data-role="original">
+                <div class="img-box empty"><img id="img-original" alt="Original"></div>
+                <figcaption>
+                  <strong>1. Original</strong>
+                  <span class="tag">Citra Asli</span>
+                </figcaption>
+              </figure>
+              <figure class="img-card" data-role="noisy">
+                <div class="img-box empty"><img id="img-noisy" alt="Noisy"></div>
+                <figcaption>
+                  <strong>2. Salt &amp; Pepper</strong>
+                  <span class="tag warn" id="tag-noisy">Belum ada data</span>
+                </figcaption>
+              </figure>
+              <figure class="img-card" data-role="smf">
+                <div class="img-box empty"><img id="img-smf" alt="SMF"></div>
+                <figcaption>
+                  <strong id="title-smf">3. SMF 3×3</strong>
+                  <span class="tag" id="tag-smf">Belum ada data</span>
+                </figcaption>
+              </figure>
+              <figure class="img-card" data-role="amf">
+                <div class="img-box empty"><img id="img-amf" alt="AMF"></div>
+                <figcaption>
+                  <strong id="title-amf">4. AMF (Smax=7)</strong>
+                  <span class="tag ok" id="tag-amf">Belum ada data</span>
+                </figcaption>
+              </figure>
+              <div id="empty-overlay" class="empty-overlay">
+                <div class="empty-overlay-content">
+                  <span class="empty-icon">🖼️</span>
+                  <h3>Belum ada gambar yang diproses</h3>
+                  <p>Pilih salah satu citra di panel kiri (atau upload gambar), lalu klik <strong>Jalankan Filter</strong> untuk melihat hasil denoising di sini.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Kartu Metrik -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Perbandingan Metrik Kualitas &amp; Kecepatan</h2>
+              <span id="winner-badge" class="badge-win hidden"></span>
+            </div>
+
+            <div class="metrics-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kondisi / Metode</th>
+                    <th>MSE <small>(lebih kecil lebih baik)</small></th>
+                    <th>PSNR (dB) <small>(lebih besar lebih baik)</small></th>
+                    <th>Waktu Komputasi (ms)</th>
+                  </tr>
+                </thead>
+                <tbody id="live-metrics-body">
+                  <tr><td colspan="4" class="muted">Belum ada data.</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="bars-grid" id="live-bars"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: HASIL EKSPERIMEN ==================== -->
+    <section id="tab-results" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Ringkasan Rata-rata Eksperimen (<code>output/results.csv</code>)</h2>
+            <p class="muted">Hasil benchmark batch dari <code>main.py</code> pada 4 citra uji dengan noise 20% dan 40%.</p>
+          </div>
+        </div>
+        <div id="summary-cards" class="summary-cards"></div>
+        <div id="insights-box" class="insights-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>Tabel Lengkap Hasil Eksperimen</h2>
+        <div class="metrics-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Citra</th>
+                <th>Noise (%)</th>
+                <th>Metode</th>
+                <th>MSE</th>
+                <th>PSNR (dB)</th>
+                <th>Waktu (ms)</th>
+              </tr>
+            </thead>
+            <tbody id="csv-table-body">
+              <tr><td colspan="6" class="muted">Memuat data...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Grafik Analisis (<code>output/analisis/</code>)</h2>
+        <div id="analisis-gallery" class="gallery-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Visualisasi Per Citra (<code>output/grafik/</code>)</h2>
+        <div id="grafik-gallery" class="gallery-grid two-col"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: CARA KERJA ==================== -->
+    <section id="tab-theory" class="tab-panel">
+      <div class="theory-grid">
+        <article class="card">
+          <h2>1. Salt &amp; Pepper Noise</h2>
+          <p>Noise impulsif yang mengganti sebagian piksel citra secara acak dengan nilai ekstrem <strong>0 (hitam / pepper)</strong> atau <strong>255 (putih / salt)</strong>. Pada tingkat noise tinggi (misal 40%), hampir separuh piksel rusak sehingga filter linear seperti mean filter membuat gambar menjadi sangat buram.</p>
+        </article>
+
+        <article class="card">
+          <h2>2. Standard Median Filter (SMF)</h2>
+          <p>Mengganti <strong>setiap piksel</strong> dengan nilai median dari jendela tetap (misalnya 3×3). Keunggulannya adalah sangat cepat (implementasi C/SIMD di OpenCV), tetapi kekurangannya:</p>
+          <ul>
+            <li>Piksel yang sebenarnya bersih ikut terubah sehingga detail halus/tepi citra ikut kabur.</li>
+            <li>Pada noise tinggi (&ge; 40%), jendela 3×3 masih sering didominasi piksel 0 atau 255 sehingga bintik noise tetap lolos.</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h2>3. Adaptive Median Filter (AMF)</h2>
+          <p>Bekerja dengan ukuran jendela dinamis mulai dari 3×3 hingga <code>Smax</code> (default 7×7) melalui dua tahap:</p>
+          <ul>
+            <li><strong>Stage A:</strong> Mengecek apakah median jendela lokal (<code>Zmed</code>) bukan merupakan noise (<code>Zmin &lt; Zmed &lt; Zmax</code>). Jika masih noise, ukuran jendela diperbesar (+2) hingga <code>Smax</code>.</li>
+            <li><strong>Stage B:</strong> Mengecek apakah piksel pusat (<code>Zxy</code>) bukan noise (<code>Zmin &lt; Zxy &lt; Zmax</code>). Jika bersih, <strong>pertahankan piksel asli</strong>; jika rusak, ganti dengan <code>Zmed</code>.</li>
+          </ul>
+          <p>Hasilnya: tepi dan detail citra tetap tajam serta sangat efektif meredam noise tinggi, meski membutuhkan waktu komputasi lebih lama karena loop per piksel.</p>
+        </article>
+
+        <article class="card">
+          <h2>4. Metrik Evaluasi</h2>
+          <ul>
+            <li><strong>MSE (Mean Squared Error):</strong> Rata-rata kuadrat selisih intensitas piksel citra asli dan hasil filter. Semakin <strong>kecil</strong> semakin mirip dengan citra asli.</li>
+            <li><strong>PSNR (Peak Signal-to-Noise Ratio):</strong> Rasio sinyal puncak terhadap noise dalam satuan dB (<code>10 * log10(255² / MSE)</code>). Semakin <strong>tinggi</strong> kualitas rekonstruksi semakin baik.</li>
+            <li><strong>Time (ms):</strong> Lama waktu eksekusi metode filter untuk mengukur efisiensi komputasi.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Zoom Gambar -->
+  <div id="img-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <button class="modal-close" id="modal-close" type="button">&times;</button>
+      <img id="modal-img" alt="Zoom">
+      <p id="modal-caption"></p>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
